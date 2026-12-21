@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SQLAI — ИИ-помощник по базам данных</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="layout">
+
+  <aside class="sidebar">
+    <div class="logo">SQL<span>AI</span></div>
+
+    <div class="side-block">
+      <div class="side-head">
+        <h3>Подключения</h3>
+        <button id="btnOpenFile" class="btn btn-ghost btn-sm" title="Открыть файл базы из проводника">Открыть файл…</button>
+        <button id="btnAddConn" class="btn btn-ghost btn-sm">+ База</button>
+      </div>
+      <ul id="connList" class="conn-list"></ul>
+      <input type="file" id="fileConnInput" accept=".db,.sqlite,.sqlite3" hidden>
+    </div>
+
+    <div class="side-block" id="chatsBlock" hidden>
+      <div class="side-head">
+        <h3>Сессии</h3>
+        <button id="btnNewChat" class="btn btn-ghost btn-sm">+ Чат</button>
+      </div>
+      <ul id="chatList" class="conn-list"></ul>
+      <div class="side-hint">История чатов хранится по каждой базе</div>
+    </div>
+
+    <div class="side-block" id="schemaBlock" hidden>
+      <div class="side-head">
+        <h3>Схема базы</h3>
+        <button id="btnAnalyze" class="btn btn-ghost btn-sm">Анализ LLM</button>
+      </div>
+      <div class="side-hint">Нажмите на таблицу — предпросмотр данных</div>
+      <ul id="schemaList" class="schema-list"></ul>
+      <div class="analysis" id="analysisBox" hidden>
+        <div class="side-head">
+          <h3>Описание базы</h3>
+          <button id="btnCollapseAnalysis" class="btn btn-ghost btn-sm">Свернуть</button>
+        </div>
+        <div id="analysisText" class="analysis-text"></div>
+      </div>
+    </div>
+
+    <div class="side-footer" id="ollamaStatus"><span class="ollama-dot"></span>Ollama: проверка...</div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="db-badge" id="dbBadge">База не подключена</div>
+      <div class="topbar-right">
+        <span class="ollama-badge" id="ollamaBadge"><span class="ollama-dot"></span><span id="ollamaBadgeText">Ollama...</span></span>
+        <span class="model-badge" id="modelBadge">модель: —</span>
+        <button id="btnSettings" class="btn btn-ghost btn-sm">Настройки</button>
+      </div>
+    </header>
+
+    <div class="chat" id="chat">
+      <div class="welcome" id="welcome">
+        <h1>SQL<span>AI</span></h1>
+        <p>Задавайте вопросы к данным на обычном языке — я напишу SQL,
+           выполню его и покажу результат: таблицу, пояснение и график.</p>
+        <div class="chips">
+          <button class="chip" data-q="Покажи топ-5 самых продаваемых моделей утюгов по выручке за всё время с графиком">Топ-5 утюгов по выручке</button>
+          <button class="chip" data-q="Как менялась выручка по месяцам за последний год? Покажи графиком.">Выручка по месяцам</button>
+          <button class="chip" data-q="Какие города приносят больше всего заказов? Покажи диаграмму.">Заказы по городам</button>
+          <button class="chip" data-q="Есть ли связь между рейтингом товара и его ценой? Покажи средний рейтинг по ценовым сегментам.">Рейтинг и цена</button>
+          <button class="chip" data-q="Какие бренды чаще всего получают оценки 1–2 в отзывах?">Низкие оценки по брендам</button>
+          <button class="chip" data-q="Расскажи о себе">Расскажи о себе</button>
+        </div>
+      </div>
+    </div>
+
+    <form class="composer" id="composer" autocomplete="off">
+      <div class="composer-inner">
+        <textarea id="input" rows="1" placeholder="Например: топ-10 товаров по выручке за декабрь..."></textarea>
+        <button type="submit" class="btn" id="btnSend">Отправить</button>
+      </div>
+    </form>
+  </main>
+</div>
+
+<!-- Модальное окно: подключение базы -->
+<div class="modal hidden" id="connModal">
+  <div class="modal-card">
+    <h2>Подключение базы данных</h2>
+    <p class="modal-sub">Приложение работает только в режиме чтения — данные изменить нельзя.</p>
+    <div class="tabs">
+      <button class="tab-btn active" data-kind="sqlite">SQLite</button>
+      <button class="tab-btn" data-kind="postgres">PostgreSQL</button>
+      <button class="tab-btn" data-kind="mysql">MySQL</button>
+    </div>
+
+    <div class="conn-form">
+      <!-- поля текущего типа активны, остальные мьются -->
+      <div class="field" data-kinds="sqlite">
+        <label>Файл базы (.db / .sqlite)</label>
+        <div class="path-row">
+          <input id="sqlitePath" placeholder="ironstore.db или C:\\dbs\\my.db">
+          <button type="button" class="btn btn-ghost" id="btnPickFile">Выбрать файл…</button>
+        </div>
+        <input type="file" id="sqliteFile" accept=".db,.sqlite,.sqlite3" hidden>
+        <div class="drop-hint" id="dropZone">…или перетащите файл базы сюда</div>
+      </div>
+
+      <div class="field-row" data-kinds="postgres mysql">
+        <div class="field"><label>Хост</label><input id="hostCommon" value="127.0.0.1"></div>
+        <div class="field"><label>Порт</label><input id="portCommon" placeholder="5432 / 3306"></div>
+      </div>
+      <div class="field" data-kinds="postgres mysql">
+        <label>Имя базы</label>
+        <input id="dbCommon" placeholder="mydb">
+      </div>
+      <div class="field-row" data-kinds="postgres mysql">
+        <div class="field"><label>Пользователь</label><input id="userCommon" placeholder="postgres / root"></div>
+        <div class="field"><label>Пароль</label><input id="passCommon" type="password"></div>
+      </div>
+      <div class="field" data-kinds="postgres">
+        <label>Схема (необязательно, только PostgreSQL)</label>
+        <input id="pgSchema" placeholder="public">
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-close="connModal">Отмена</button>
+        <button type="button" class="btn" id="connSubmit">Подключить</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Модальное окно: предпросмотр таблицы -->
+<div class="modal hidden" id="tableModal">
+  <div class="modal-card modal-wide">
+    <h2 id="tblTitle">Таблица</h2>
+    <p class="modal-sub" id="tblMeta"></p>
+    <div class="tbl-toolbar">
+      <label class="muted small">Строк:
+        <select id="tblLimit">
+          <option value="25">25</option>
+          <option value="50" selected>50</option>
+          <option value="100">100</option>
+          <option value="200">200</option>
+        </select>
+      </label>
+      <span class="tbl-actions">
+        <button class="btn btn-ghost btn-sm" id="tblCsv">CSV</button>
+        <button class="btn btn-ghost btn-sm" id="tblXlsx">XLSX</button>
+      </span>
+      <button class="btn btn-ghost btn-sm" id="tblRefresh">Обновить</button>
+    </div>
+    <div id="tblBody" class="table-preview"></div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" data-close="tableModal">Закрыть</button>
+    </div>
+  </div>
+</div>
+
+<!-- Модальное окно: настройки -->
+<div class="modal hidden" id="settingsModal">
+  <div class="modal-card">
+    <h2>Настройки</h2>
+    <p class="modal-sub">Настройки адаптированы под видеокарту с 8 ГБ VRAM и модель Qwen 3 8B.</p>
+    <div class="settings-form">
+      <div class="field"><label>Адрес Ollama</label><input id="setBaseUrl" placeholder="http://127.0.0.1:11434"></div>
+      <div class="field">
+        <label>Модель (из ollama list)</label>
+        <select id="setModel"></select>
+      </div>
+      <div class="field">
+        <label>Температура</label>
+        <div class="range-row">
+          <input type="range" id="setTemp" min="0" max="1" step="0.05">
+          <span class="range-val" id="setTempVal">0.15</span>
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field"><label>Контекст (num_ctx)</label><input id="setCtx" type="number" step="256"></div>
+        <div class="field"><label>Макс. токенов ответа</label><input id="setPredict" type="number" step="64"></div>
+      </div>
+      <div class="field checkbox">
+        <input type="checkbox" id="setThink">
+        <label for="setThink">Разрешить модели размышлять (Qwen 3 thinking)</label>
+      </div>
+      <div class="field checkbox">
+        <input type="checkbox" id="setAutoStart">
+        <label for="setAutoStart">Автоматически запускать Ollama, если она не запущена</label>
+      </div>
+      <div class="field">
+        <label>Системный промпт (пусто — встроенный)</label>
+        <textarea id="setPrompt"></textarea>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" data-close="settingsModal">Отмена</button>
+      <button class="btn" id="setSave">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
